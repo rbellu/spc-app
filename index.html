@@ -1,0 +1,542 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="theme-color" content="#1B5C80">
+    <title>SPC Control Chart</title>
+    
+    <!-- PWA Manifest -->
+    <link rel="manifest" href="./manifest.json">
+    <link rel="icon" type="image/png" sizes="192x192" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect fill='%231B5C80' width='100' height='100'/><text y='70' font-size='70' fill='white' font-family='Arial' x='15'>📊</text></svg>">
+   
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@3.9.1/dist/chart.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; background: #FFF8E8; padding: 10px; padding-bottom: env(safe-area-inset-bottom); }
+        .container { max-width: 100%; margin: 0 auto; background: white; border-radius: 10px; padding: 15px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); }
+        .header { text-align: center; padding: 15px; background: #1B5C80; color: white; border-radius: 8px; margin-bottom: 15px; position: relative; }
+        .header h1 { font-size: 1.3em; }
+        .header p { font-size: 0.85em; margin-top: 5px; }
+        .btn-guide { position: absolute; top: 15px; right: 15px; background: #6f42c1; color: white; padding: 8px 15px; border: none; border-radius: 6px; cursor: pointer; font-size: 14px; font-weight: bold; }
+        .process-bar { background: linear-gradient(135deg, #1B5C80 0%, #053458 100%); padding: 15px; border-radius: 8px; margin: 15px 0; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+        .process-bar label { color: white; font-weight: bold; font-size: 14px; }
+        .process-dropdown { padding: 8px 12px; border: 2px solid white; border-radius: 6px; background: white; font-weight: bold; font-size: 14px; min-width: 200px; color: #1B5C80; }
+        .btn { padding: 8px 12px; border: none; border-radius: 4px; cursor: pointer; font-weight: bold; font-size: 12px; transition: all 0.3s; }
+        .btn-new { background: #E0A116; color: white; }
+        .btn-delete { background: #DD311B; color: white; }
+        .indicators-panel { background: #fff; border: 2px solid #1B5C80; border-radius: 8px; padding: 12px; margin: 15px 0; }
+        .indicators-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin-top: 12px; }
+        .indicator-card { background: #f8f9fa; border: 2px solid #ddd; border-radius: 6px; padding: 10px; cursor: pointer; transition: all 0.3s; }
+        .indicator-card:active { transform: scale(0.98); }
+        .indicator-card.active { border-color: #1B5C80; background: #e7f3ff; }
+        .indicator-card h4 { margin: 0 0 6px 0; font-size: 14px; color: #1B5C80; }
+        .indicator-card .stats { font-size: 11px; color: #666; }
+        .indicator-card .actions { margin-top: 8px; display: flex; gap: 5px; }
+        .indicator-card button { padding: 4px 8px; font-size: 11px; border: none; border-radius: 4px; cursor: pointer; background: #1B5C80; color: white; }
+        .indicator-card button.delete { background: #DD311B; }
+        .chart-container { margin: 15px 0; padding: 15px; border: 3px solid #1B5C80; border-radius: 8px; background: white; }
+        .chart-wrapper { position: relative; height: 400px; }
+        .collapsible { margin: 12px 0; border: 1px solid #ddd; border-radius: 8px; overflow: hidden; }
+        .collapsible-header { background: #f8f9fa; padding: 12px 15px; cursor: pointer; display: flex; justify-content: space-between; font-weight: bold; color: #1B5C80; font-size: 14px; }
+        .collapsible-content { padding: 15px; max-height: 2000px; transition: max-height 0.3s; }
+        .collapsible-content.collapsed { max-height: 0; padding: 0 15px; overflow: hidden; }
+        .input-row { display: grid; grid-template-columns: 100px 100px 1fr 40px; gap: 8px; margin-bottom: 8px; }
+        .input-row input { padding: 8px; border: 1px solid #ddd; border-radius: 4px; font-size: 14px; }
+        .btn-primary { background: #1B5C80; color: white; padding: 10px 20px; border: none; border-radius: 6px; cursor: pointer; font-size: 14px; font-weight: bold; margin: 5px; }
+        .btn-success { background: #11995F; color: white; padding: 8px 12px; border: none; border-radius: 4px; cursor: pointer; margin: 5px; }
+        .btn-danger { background: #DD311B; color: white; border: none; border-radius: 4px; cursor: pointer; }
+        .modal { display: none; position: fixed; z-index: 1000; left: 0; top: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); }
+        .modal-content { background: white; margin: 5% auto; padding: 20px; width: 95%; max-width: 600px; border-radius: 12px; max-height: 85vh; overflow-y: auto; }
+        .modal-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px; }
+        .modal-header h2 { font-size: 1.2em; }
+        .modal-close { font-size: 28px; font-weight: bold; cursor: pointer; color: #999; }
+        .comparison-grid { display: grid; grid-template-columns: 1fr; gap: 15px; margin: 15px 0; }
+        .comparison-card { border: 2px solid #1B5C80; border-radius: 8px; padding: 12px; background: #f8f9fa; }
+        .comparison-card h4 { color: #1B5C80; margin-bottom: 8px; font-size: 14px; }
+        .comparison-card .metric { display: flex; justify-content: space-between; padding: 5px 0; border-bottom: 1px solid #ddd; font-size: 13px; }
+        .dashboard-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; margin: 15px 0; }
+        .dashboard-card { background: linear-gradient(135deg, #1B5C80 0%, #053458 100%); color: white; padding: 15px; border-radius: 8px; text-align: center; }
+        .dashboard-card h3 { font-size: 2em; margin: 8px 0; }
+        .dashboard-card p { opacity: 0.9; font-size: 12px; }
+        .bayes-highlight { background: linear-gradient(135deg, #6f42c1 0%, #5a32a3 100%); color: white; padding: 12px; border-radius: 8px; margin: 12px 0; }
+        .prob-bar { background: #e9ecef; border-radius: 4px; height: 20px; position: relative; margin: 5px 0; }
+        .prob-fill { background: linear-gradient(90deg, #11995F, #1B5C80); height: 100%; border-radius: 4px; transition: width 0.3s; }
+        @media (max-width: 600px) {
+            .header h1 { font-size: 1.1em; }
+            .input-row { grid-template-columns: 80px 80px 1fr 35px; }
+            .chart-wrapper { height: 300px; }
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <div class="header">
+        <h1>📊 SPC Control Chart</h1>
+        <p>v3.1 - Analisi Bayesiana</p>
+        <button class="btn-guide" onclick="showGuide()">📚</button>
+    </div>
+    
+    <div class="process-bar">
+        <label>🗂️ Processo:</label>
+        <select id="processSelect" class="process-dropdown" onchange="switchProcess()"></select>
+        <button class="btn btn-new" onclick="addProcess()">➕</button>
+        <button class="btn btn-delete" onclick="deleteProcess()">🗑️</button>
+    </div>
+    
+    <div class="indicators-panel">
+        <div style="display: flex; justify-content: space-between; margin-bottom: 12px; flex-wrap: wrap; gap: 8px;">
+            <h3 style="font-size: 14px;">📊 Indicatori</h3>
+            <button class="btn btn-new" onclick="addIndicator()">➕ Nuovo</button>
+        </div>
+        <div class="indicators-grid" id="indicatorsGrid"></div>
+    </div>
+    
+    <div class="chart-container">
+        <h2 id="chartTitle" style="margin: 0 0 12px 0; font-size: 16px;">📊 Control Chart</h2>
+        <div class="chart-wrapper"><canvas id="chart"></canvas></div>
+    </div>
+
+    <div class="collapsible">
+        <div class="collapsible-header" onclick="toggle('input')">
+            <span>✏️ Dati</span>
+            <span>▼</span>
+        </div>
+        <div class="collapsible-content" id="inputContent">
+            <input type="text" id="title" placeholder="Nome indicatore" style="width: 100%; padding: 8px; margin-bottom: 12px; font-size: 14px;">
+            
+            <div style="margin-bottom: 15px; display: flex; gap: 5px; flex-wrap: wrap;">
+                <button onclick="addRow()" class="btn-success">➕ Riga</button>
+                <button onclick="generate()" class="btn-primary">📊 Genera</button>
+                <button onclick="showTrendAnalysis()" class="btn-primary" style="background: #E0A116;">📈 Trend</button>
+                <button onclick="showCapabilityAnalysis()" class="btn-primary" style="background: #6f42c1;">🔍 Cp/Cpk</button>
+                <button onclick="showBayesianAnalysis()" class="btn-primary" style="background: #6f42c1;">🎲 Bayes</button>
+            </div>
+            
+            <div id="rows">
+                <div class="input-row">
+                    <input type="text" placeholder="Periodo" class="period">
+                    <input type="number" step="0.01" placeholder="Valore" class="value">
+                    <input type="text" placeholder="Note" class="note">
+                    <button onclick="removeRow(this)" class="btn-danger">🗑️</button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- MODALI -->
+<div id="trendModal" class="modal"><div class="modal-content"><div class="modal-header"><h2>📈 Trend</h2><span class="modal-close" onclick="closeModal('trendModal')">&times;</span></div><div id="trendContent"></div></div></div>
+<div id="capabilityModal" class="modal"><div class="modal-content"><div class="modal-header"><h2>🔍 Cp/Cpk</h2><span class="modal-close" onclick="closeModal('capabilityModal')">&times;</span></div><div id="capabilityContent"></div></div></div>
+<div id="bayesianModal" class="modal"><div class="modal-content"><div class="modal-header"><h2>🎲 Analisi Bayesiana</h2><span class="modal-close" onclick="closeModal('bayesianModal')">&times;</span></div><div id="bayesianContent"></div></div></div>
+<div id="guideModal" class="modal"><div class="modal-content"><div class="modal-header"><h2>📚 Guida</h2><span class="modal-close" onclick="closeModal('guideModal')">&times;</span></div><div id="guideContent"></div></div></div>
+
+<script>
+// Service Worker Registration
+if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('service-worker.js').then(() => console.log('SW OK'));
+}
+
+let chart = null;
+let processes = [];
+let activeProcessId = null;
+let indicators = [];
+let activeIndicatorId = null;
+
+function init() {
+    const saved = localStorage.getItem('spcProcesses');
+    if (saved) { processes = JSON.parse(saved); }
+    if (processes.length === 0) { processes.push({ id: 'p1', name: 'Processo 1', indicators: [] }); }
+    activeProcessId = processes[0].id;
+    renderProcesses();
+    switchProcess();
+}
+
+function renderProcesses() {
+    const sel = document.getElementById('processSelect');
+    sel.innerHTML = processes.map(p => `<option value="${p.id}" ${p.id === activeProcessId ? 'selected' : ''}>${p.name}</option>`).join('');
+}
+
+function addProcess() {
+    const name = prompt('Nome processo:');
+    if (!name) return;
+    const p = { id: 'p' + Date.now(), name, indicators: [] };
+    processes.push(p);
+    save();
+    renderProcesses();
+    activeProcessId = p.id;
+    switchProcess();
+}
+
+function deleteProcess() {
+    if (processes.length <= 1) return alert('Mantieni almeno 1 processo!');
+    if (!confirm('Eliminare?')) return;
+    processes = processes.filter(p => p.id !== activeProcessId);
+    activeProcessId = processes[0].id;
+    save();
+    renderProcesses();
+    switchProcess();
+}
+
+function switchProcess() {
+    activeProcessId = document.getElementById('processSelect').value;
+    const p = processes.find(x => x.id === activeProcessId);
+    indicators = p?.indicators || [];
+    activeIndicatorId = indicators[0]?.id || null;
+    renderIndicators();
+    if (activeIndicatorId) loadIndicator(activeIndicatorId);
+}
+
+function renderIndicators() {
+    const grid = document.getElementById('indicatorsGrid');
+    if (indicators.length === 0) {
+        grid.innerHTML = '<p style="text-align: center; color: #666; padding: 15px; font-size: 13px;">Nessun indicatore</p>';
+        return;
+    }
+    grid.innerHTML = indicators.map(ind => {
+        const active = ind.id === activeIndicatorId;
+        return `<div class="indicator-card ${active ? 'active' : ''}" onclick="loadIndicator('${ind.id}')"><h4>${ind.name}</h4><div class="stats">📊 ${ind.data?.length || 0} punti</div><div class="actions" onclick="event.stopPropagation()"><button onclick="loadIndicator('${ind.id}')">Apri</button><button class="delete" onclick="deleteIndicator('${ind.id}')">🗑️</button></div></div>`;
+    }).join('');
+}
+
+function addIndicator() {
+    const name = prompt('Nome indicatore:');
+    if (!name) return;
+    const ind = { id: 'i' + Date.now(), name, data: [] };
+    indicators.push(ind);
+    save();
+    renderIndicators();
+    loadIndicator(ind.id);
+    document.getElementById('inputContent').classList.remove('collapsed');
+}
+
+function deleteIndicator(id) {
+    if (!confirm('Eliminare?')) return;
+    indicators = indicators.filter(i => i.id !== id);
+    save();
+    renderIndicators();
+}
+
+function loadIndicator(id) {
+    activeIndicatorId = id;
+    const ind = indicators.find(i => i.id === id);
+    if (!ind) return;
+    renderIndicators();
+    document.getElementById('title').value = ind.name;
+    const rows = document.getElementById('rows');
+    rows.innerHTML = '';
+    if (ind.data?.length > 0) {
+        ind.data.forEach(d => {
+            const row = document.createElement('div');
+            row.className = 'input-row';
+            row.innerHTML = `<input type="text" value="${d.periodo}" class="period"><input type="number" step="0.01" value="${d.valore}" class="value"><input type="text" value="${d.note}" class="note"><button onclick="removeRow(this)" class="btn-danger">🗑️</button>`;
+            rows.appendChild(row);
+        });
+    } else { addRow(); }
+    if (ind.data?.length > 0) { drawChart(ind.data, ind.name); }
+}
+
+function addRow() {
+    const row = document.createElement('div');
+    row.className = 'input-row';
+    row.innerHTML = `<input type="text" placeholder="Periodo" class="period"><input type="number" step="0.01" placeholder="Valore" class="value"><input type="text" placeholder="Note" class="note"><button onclick="removeRow(this)" class="btn-danger">🗑️</button>`;
+    document.getElementById('rows').appendChild(row);
+}
+
+function removeRow(btn) {
+    if (document.getElementById('rows').children.length > 1) { btn.parentElement.remove(); }
+}
+
+function generate() {
+    const name = document.getElementById('title').value || 'Indicatore';
+    const rows = document.getElementById('rows').children;
+    const data = [];
+    for (let row of rows) {
+        const p = row.querySelector('.period').value;
+        const v = parseFloat(row.querySelector('.value').value);
+        const n = row.querySelector('.note').value || '-';
+        if (p && !isNaN(v)) data.push({ periodo: p, valore: v, note: n });
+    }
+    if (data.length === 0) return alert('Inserisci dati!');
+    const ind = indicators.find(i => i.id === activeIndicatorId);
+    if (ind) { ind.name = name; ind.data = data; save(); renderIndicators(); drawChart(data, name); }
+}
+
+function drawChart(data, name) {
+    if (chart) chart.destroy();
+    const values = data.map(d => d.valore);
+    const mean = values.reduce((a, b) => a + b) / values.length;
+    const std = Math.sqrt(values.reduce((s, x) => s + Math.pow(x - mean, 2), 0) / values.length);
+    const ucl = mean + 3 * std;
+    const lcl = Math.max(0, mean - 3 * std);
+    const violations = values.filter(v => v > ucl || v < lcl).length;
+    document.getElementById('chartTitle').textContent = `📊 ${name}`;
+    if (violations > 0) {
+        document.getElementById('chartTitle').textContent += ` ⚠️ ${violations}`;
+        document.getElementById('chartTitle').style.color = '#DD311B';
+    } else {
+        document.getElementById('chartTitle').style.color = '#1B5C80';
+    }
+    const ctx = document.getElementById('chart').getContext('2d');
+    chart = new Chart(ctx, {
+        type: 'line',
+        data: {
+            labels: data.map(d => d.periodo),
+            datasets: [{
+                label: name,
+                data: values,
+                borderColor: '#1B5C80',
+                backgroundColor: values.map(v => v > ucl || v < lcl ? '#DD311B' : '#1B5C80'),
+                pointRadius: 4,
+                pointStyle: values.map(v => v > ucl || v < lcl ? 'rectRot' : 'circle'),
+                fill: false
+            }, {
+                label: 'Media',
+                data: Array(values.length).fill(mean),
+                borderColor: '#11995F',
+                borderWidth: 2,
+                pointRadius: 0,
+                fill: false
+            }, {
+                label: 'UCL',
+                data: Array(values.length).fill(ucl),
+                borderColor: '#DD311B',
+                borderDash: [5, 5],
+                borderWidth: 2,
+                pointRadius: 0,
+                fill: false
+            }, {
+                label: 'LCL',
+                data: Array(values.length).fill(lcl),
+                borderColor: '#DD311B',
+                borderDash: [5, 5],
+                borderWidth: 2,
+                pointRadius: 0,
+                fill: false
+            }]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: { legend: { display: true, position: 'top', labels: { boxWidth: 20, font: { size: 11 } } } }
+        }
+    });
+}
+
+function toggle(id) {
+    document.getElementById(id + 'Content').classList.toggle('collapsed');
+}
+
+function save() {
+    const p = processes.find(x => x.id === activeProcessId);
+    if (p) p.indicators = indicators;
+    localStorage.setItem('spcProcesses', JSON.stringify(processes));
+}
+
+function closeModal(id) {
+    document.getElementById(id).style.display = 'none';
+}
+
+function standardNormalCDF(z) {
+    const t = 1 / (1 + 0.2316419 * Math.abs(z));
+    const d = 0.3989423 * Math.exp(-z * z / 2);
+    const p = d * t * (0.3193815 + t * (-0.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274))));
+    return z > 0 ? 1 - p : p;
+}
+
+function showTrendAnalysis() {
+    const ind = indicators.find(i => i.id === activeIndicatorId);
+    if (!ind || !ind.data || ind.data.length < 5) { alert('Servono almeno 5 punti!'); return; }
+    const values = ind.data.map(d => d.valore);
+    const labels = ind.data.map(d => d.periodo);
+    const n = values.length;
+    const xValues = Array.from({ length: n }, (_, i) => i + 1);
+    const sumX = xValues.reduce((a, b) => a + b, 0);
+    const sumY = values.reduce((a, b) => a + b, 0);
+    const sumXY = xValues.reduce((sum, x, i) => sum + x * values[i], 0);
+    const sumX2 = xValues.reduce((sum, x) => sum + x * x, 0);
+    const slope = (n * sumXY - sumX * sumY) / (n * sumX2 - sumX * sumX);
+    const intercept = (sumY - slope * sumX) / n;
+    const meanY = sumY / n;
+    const yPred = xValues.map(x => intercept + slope * x);
+    const ssRes = values.reduce((sum, y, i) => sum + Math.pow(y - yPred[i], 2), 0);
+    const ssTot = values.reduce((sum, y) => sum + Math.pow(y - meanY, 2), 0);
+    const r2 = 1 - (ssRes / ssTot);
+    let S = 0;
+    for (let i = 0; i < n - 1; i++) { for (let j = i + 1; j < n; j++) { S += Math.sign(values[j] - values[i]); } }
+    const varS = n * (n - 1) * (2 * n + 5) / 18;
+    const Z = S === 0 ? 0 : (S > 0 ? (S - 1) : (S + 1)) / Math.sqrt(varS);
+    const pValue = 2 * (1 - standardNormalCDF(Math.abs(Z)));
+    const trendDir = slope > 0 ? 'crescente' : slope < 0 ? 'decrescente' : 'stabile';
+    const trendStrength = r2 > 0.7 ? 'forte' : r2 > 0.4 ? 'moderato' : 'debole';
+    let html = `<div class="comparison-grid"><div class="comparison-card"><h4>📊 Regressione</h4><div class="metric"><span>Pendenza:</span><strong>${slope.toFixed(4)}</strong></div><div class="metric"><span>R²:</span><strong>${r2.toFixed(3)}</strong></div></div><div class="comparison-card"><h4>📈 Mann-Kendall</h4><div class="metric"><span>S:</span><strong>${S}</strong></div><div class="metric"><span>p:</span><strong>${pValue.toFixed(4)}</strong></div></div></div><div style="margin: 15px 0; padding: 12px; background: #f8f9fa; border-radius: 8px;"><h3 style="font-size: 14px;">💡 Risultato</h3><p style="font-size: 13px; margin-top: 8px;"><strong>Trend ${trendDir} ${trendStrength}, ${pValue < 0.05 ? 'significativo' : 'non significativo'}</strong></p></div>`;
+    document.getElementById('trendContent').innerHTML = html;
+    document.getElementById('trendModal').style.display = 'block';
+}
+
+function showCapabilityAnalysis() {
+    const ind = indicators.find(i => i.id === activeIndicatorId);
+    if (!ind || !ind.data || ind.data.length < 30) { alert('Servono almeno 30 punti!\n\nAttuali: ' + (ind?.data?.length || 0)); return; }
+    const content = document.getElementById('capabilityContent');
+    let html = `<div style="background: #fff3cd; padding: 15px; border-radius: 8px; margin-bottom: 15px;"><h3 style="font-size: 14px;">📋 Specifiche</h3><div style="margin-top: 12px;"><label style="display: block; margin-bottom: 5px; font-weight: bold; font-size: 13px;">LSL (Inf):</label><input type="number" step="0.01" id="lslInput" value="${ind.lsl || ''}" style="width: 100%; padding: 8px; border: 2px solid #ddd; border-radius: 4px; margin-bottom: 10px;"><label style="display: block; margin-bottom: 5px; font-weight: bold; font-size: 13px;">USL (Sup):</label><input type="number" step="0.01" id="uslInput" value="${ind.usl || ''}" style="width: 100%; padding: 8px; border: 2px solid #ddd; border-radius: 4px;"></div><button class="btn-primary" onclick="calculateCapability()" style="margin-top: 12px; width: 100%;">📊 Calcola</button></div><div id="capabilityResults"></div>`;
+    content.innerHTML = html;
+    document.getElementById('capabilityModal').style.display = 'block';
+}
+
+function calculateCapability() {
+    const ind = indicators.find(i => i.id === activeIndicatorId);
+    if (!ind) return;
+    const lsl = parseFloat(document.getElementById('lslInput').value);
+    const usl = parseFloat(document.getElementById('uslInput').value);
+    if (isNaN(lsl) || isNaN(usl)) { alert('Inserisci LSL e USL!'); return; }
+    if (usl <= lsl) { alert('USL > LSL!'); return; }
+    ind.lsl = lsl; ind.usl = usl; save();
+    const values = ind.data.map(d => d.valore);
+    const n = values.length;
+    const mean = values.reduce((a, b) => a + b) / n;
+    const variance = values.reduce((s, x) => s + Math.pow(x - mean, 2), 0) / (n - 1);
+    const std = Math.sqrt(variance);
+    const cp = (usl - lsl) / (6 * std);
+    const cpuWithin = (usl - mean) / (3 * std);
+    const cplWithin = (mean - lsl) / (3 * std);
+    const cpk = Math.min(cpuWithin, cplWithin);
+    const outOfSpec = values.filter(v => v < lsl || v > usl).length;
+    const ppm = (outOfSpec / n) * 1000000;
+    const getLevel = (index) => {
+        if (index >= 2.0) return { text: '🏆 World Class', color: '#11995F' };
+        if (index >= 1.67) return { text: '✅ Eccellente', color: '#28a745' };
+        if (index >= 1.33) return { text: '👍 Adeguato', color: '#ffc107' };
+        if (index >= 1.0) return { text: '⚠️ Marginale', color: '#fd7e14' };
+        return { text: '🔴 Inadeguato', color: '#DD311B' };
+    };
+    const cpkLevel = getLevel(cpk);
+    let html = '<div class="comparison-grid">';
+    html += `<div class="comparison-card" style="border-color: ${cpkLevel.color}"><h4>📊 Capability</h4><div class="metric"><span>Cp:</span><strong>${cp.toFixed(3)}</strong></div><div class="metric"><span>Cpk:</span><strong>${cpk.toFixed(3)}</strong></div><div style="margin-top: 8px; padding: 8px; background: ${cpkLevel.color}20; border-radius: 4px; color: ${cpkLevel.color}; font-size: 13px;"><strong>${cpkLevel.text}</strong></div></div>`;
+    html += `<div class="comparison-card"><h4>✅ Conformità</h4><div class="metric"><span>Punti:</span><strong>${n}</strong></div><div class="metric"><span>Fuori:</span><strong style="color: ${outOfSpec > 0 ? '#DD311B' : '#11995F'}">${outOfSpec}</strong></div><div class="metric"><span>PPM:</span><strong>${ppm.toFixed(0)}</strong></div></div>`;
+    html += '</div>';
+    document.getElementById('capabilityResults').innerHTML = html;
+}
+
+function showBayesianAnalysis() {
+    const ind = indicators.find(i => i.id === activeIndicatorId);
+    if (!ind || !ind.data || ind.data.length < 10) { alert('Servono almeno 10 punti!\n\nAttuali: ' + (ind?.data?.length || 0)); return; }
+    const values = ind.data.map(d => d.valore);
+    const n = values.length;
+    const mu0 = values.reduce((a, b) => a + b) / n;
+    const kappa0 = 1;
+    const alpha0 = 3;
+    const beta0 = 2 * Math.sqrt(values.reduce((s, x) => s + Math.pow(x - mu0, 2), 0) / n);
+    const sumX = values.reduce((a, b) => a + b, 0);
+    const sumX2 = values.reduce((a, b) => a + b * b, 0);
+    const kappaN = kappa0 + n;
+    const muN = (kappa0 * mu0 + sumX) / kappaN;
+    const alphaN = alpha0 + n / 2;
+    const betaN = beta0 + 0.5 * (sumX2 + kappa0 * mu0 * mu0 - kappaN * muN * muN);
+    const posteriorMean = muN;
+    const posteriorVariance = betaN / (alphaN - 1) / kappaN;
+    const posteriorStd = Math.sqrt(posteriorVariance);
+    const posteriorSigma2Mean = betaN / (alphaN - 1);
+    const posteriorSigmaStd = Math.sqrt(posteriorSigma2Mean);
+    const tValue = 1.96;
+    const mu95Lower = posteriorMean - tValue * posteriorStd;
+    const mu95Upper = posteriorMean + tValue * posteriorStd;
+    const predictiveMean = posteriorMean;
+    const predictiveVariance = posteriorSigma2Mean * (1 + 1 / kappaN);
+    const predictiveStd = Math.sqrt(predictiveVariance);
+    const ucl = posteriorMean + 3 * posteriorSigmaStd;
+    const lcl = Math.max(0, posteriorMean - 3 * posteriorSigmaStd);
+    const probNextOutOfControl = (1 - standardNormalCDF((ucl - predictiveMean) / predictiveStd)) + standardNormalCDF((lcl - predictiveMean) / predictiveStd);
+    const recent5 = values.slice(-5);
+    const meanRecent = recent5.reduce((a, b) => a + b) / 5;
+    const diffRecent = Math.abs(meanRecent - posteriorMean);
+    const bayesFactor = Math.exp(-(diffRecent * diffRecent) / (2 * posteriorVariance));
+    const probStable = bayesFactor / (1 + bayesFactor);
+    
+    let html = `
+        <div class="bayes-highlight">
+            <h3 style="margin: 0 0 8px 0; font-size: 14px;">🎲 Inferenza Bayesiana</h3>
+            <p style="margin: 0; opacity: 0.9; font-size: 12px;">Prior Normal-Inverse-Gamma</p>
+        </div>
+        
+        <div class="comparison-grid">
+            <div class="comparison-card" style="border-color: #6f42c1;">
+                <h4>📊 Posterior μ</h4>
+                <div class="metric"><span>Media:</span><strong>${posteriorMean.toFixed(4)}</strong></div>
+                <div class="metric"><span>Std:</span><strong>${posteriorStd.toFixed(4)}</strong></div>
+                <div class="metric"><span>95% CI:</span><strong>[${mu95Lower.toFixed(3)}, ${mu95Upper.toFixed(3)}]</strong></div>
+            </div>
+            
+            <div class="comparison-card" style="border-color: #E0A116;">
+                <h4>🔮 Predictive</h4>
+                <div class="metric"><span>Media:</span><strong>${predictiveMean.toFixed(4)}</strong></div>
+                <div class="metric"><span>Std:</span><strong>${predictiveStd.toFixed(4)}</strong></div>
+                <div class="metric"><span>P(fuori):</span><strong style="color: ${probNextOutOfControl > 0.05 ? '#DD311B' : '#11995F'}">${(probNextOutOfControl * 100).toFixed(2)}%</strong></div>
+            </div>
+            
+            <div class="comparison-card" style="border-color: ${probStable > 0.7 ? '#11995F' : '#DD311B'};">
+                <h4>⚖️ Bayes Factor</h4>
+                <div class="metric"><span>BF:</span><strong>${bayesFactor.toFixed(3)}</strong></div>
+                <div class="metric"><span>P(stabile):</span><strong>${(probStable * 100).toFixed(1)}%</strong></div>
+                <div style="margin-top: 8px;">
+                    <div class="prob-bar">
+                        <div class="prob-fill" style="width: ${probStable * 100}%; background: ${probStable > 0.7 ? '#11995F' : '#DD311B'}"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <div style="margin-top: 15px; padding: 12px; background: #f8f9fa; border-radius: 8px;">
+            <h3 style="font-size: 14px;">💡 Interpretazione</h3>
+            <p style="font-size: 13px; margin-top: 8px;">
+                <strong>Stabilità:</strong> ${probStable > 0.8 ? '✅ Alta (P > 80%)' : probStable > 0.6 ? '⚠️ Media (60-80%)' : '🔴 Bassa (P < 60%)'}
+            </p>
+            <p style="font-size: 13px; margin-top: 8px;">
+                <strong>Previsione:</strong> ${probNextOutOfControl > 0.1 ? `⚠️ Alta prob. (${(probNextOutOfControl*100).toFixed(1)}%) violazione` : `✅ Bassa prob. (${(probNextOutOfControl*100).toFixed(1)}%)`}
+            </p>
+        </div>
+    `;
+    
+    document.getElementById('bayesianContent').innerHTML = html;
+    document.getElementById('bayesianModal').style.display = 'block';
+}
+
+function showGuide() {
+    document.getElementById('guideContent').innerHTML = `
+        <h3 style="font-size: 16px;">🛠️ Istruzioni</h3>
+        <ul style="font-size: 13px; line-height: 1.8; margin: 10px 0 20px 20px;">
+            <li>App standalone offline</li>
+            <li><strong>Nuovo Processo:</strong> ➕ Nuovo</li>
+            <li><strong>Nuovo Indicatore:</strong> ➕ Nuovo Indicatore</li>
+            <li><strong>Inserisci:</strong> Periodo, Valore, Note</li>
+            <li><strong>Genera:</strong> 📊 Genera grafico</li>
+        </ul>
+        
+        <h3 style="font-size: 16px; margin-top: 20px;">📊 Analisi</h3>
+        <ul style="font-size: 13px; line-height: 1.8; margin: 10px 0 20px 20px;">
+            <li><strong>Trend:</strong> min 5 punti</li>
+            <li><strong>Cp/Cpk:</strong> min 30 punti</li>
+            <li><strong>🎲 Bayesiana:</strong> min 10 punti</li>
+        </ul>
+        
+        <h3 style="font-size: 16px; margin-top: 20px;">💡 Cpk</h3>
+        <p style="font-size: 13px; line-height: 1.6;">
+            ≥ 2.0 → 🏆 World Class<br>
+            ≥ 1.67 → ✅ Eccellente<br>
+            ≥ 1.33 → 👍 Adeguato<br>
+            < 1.0 → 🔴 Inadeguato
+        </p>
+    `;
+    document.getElementById('guideModal').style.display = 'block';
+}
+
+window.addEventListener('load', init);
+</script>
+</body>
+</html>
